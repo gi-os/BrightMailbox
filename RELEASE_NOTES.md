@@ -1,3 +1,20 @@
+## BrightMailbox v2.71 — fix: Outlook can be added again
+
+**Fix: ADD OUTLOOK did nothing after you signed in.** Two reports, one on Discord and one
+on GitHub: the Microsoft page asked to let Mailbox in, you agreed, the page went blank and
+the phone never added the account. Sign-in ran in the phone's browser and waited for the
+browser to hand the result back to Mailbox, and that hand-back stopped arriving.
+
+ADD OUTLOOK no longer needs the browser. The phone shows a short code and an address. Open
+the address on another phone or a computer (or scan the QR), enter the code, sign in and
+agree. Mailbox adds the account on its own a few seconds later. A code lasts fifteen
+minutes; NEW CODE gets another.
+
+The old route is still there as USE THE BROWSER, under the code, for a phone where it
+works. Accounts that were already signed in are not touched.
+
+Fixes #3: impossible to add Outlook Email.
+
 ## BrightMailbox v2.70: a blank address gets a plain answer
 
 **Leaving the address empty no longer gets you told it is malformed.** A field report

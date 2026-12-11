@@ -93,6 +93,8 @@ sealed interface Screen {
     data class AccountScreen(val id: String) : Screen
     /** Typing in the OAuth client id for a build that shipped without one. */
     data class ClientId(val service: com.gios.brightmailbox.auth.Service) : Screen
+    /** Showing a sign-in code to enter on another device. */
+    data class DeviceCode(val service: com.gios.brightmailbox.auth.Service) : Screen
 }
 
 /**
@@ -1270,6 +1272,52 @@ class MailboxViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    /**
+     * Sign in with a code entered on another device.
+     *
+     * One job at a time: asking for a new code, or leaving the screen, cancels the wait
+     * on the old one. The screen reads [deviceGrant] and [deviceError]; both null means
+     * the code has been asked for and not answered yet.
+     */
+    private val _deviceGrant = MutableStateFlow<com.gios.brightmailbox.auth.DeviceCode.Grant?>(null)
+    val deviceGrant: StateFlow<com.gios.brightmailbox.auth.DeviceCode.Grant?> = _deviceGrant.asStateFlow()
+    private val _deviceError = MutableStateFlow<String?>(null)
+    val deviceError: StateFlow<String?> = _deviceError.asStateFlow()
+    private var deviceJob: kotlinx.coroutines.Job? = null
+
+    fun startDeviceSignIn(service: com.gios.brightmailbox.auth.Service) {
+        deviceJob?.cancel()
+        _deviceGrant.value = null
+        _deviceError.value = null
+        deviceJob = viewModelScope.launch {
+            val grant = repo.auth.beginDeviceCode(service).getOrElse {
+                Trouble.record("get a sign-in code", Detail.of(it))
+                _deviceError.value = it.message ?: "Could not get a code."
+                return@launch
+            }
+            _deviceGrant.value = grant
+            repo.auth.finishDeviceCode(service, grant).fold(
+                onSuccess = {
+                    _deviceGrant.value = null
+                    refreshAccounts()
+                    firstSync()
+                },
+                onFailure = {
+                    Trouble.record("sign in with a code", Detail.of(it))
+                    _deviceGrant.value = null
+                    _deviceError.value = it.message ?: "Sign-in didn't complete."
+                },
+            )
+        }
+    }
+
+    fun cancelDeviceSignIn() {
+        deviceJob?.cancel()
+        deviceJob = null
+        _deviceGrant.value = null
+        _deviceError.value = null
     }
 
     fun completeSignIn(uri: android.net.Uri) = viewModelScope.launch {

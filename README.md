@@ -15,7 +15,7 @@ each and never make a sound.
 You set a daily ration. Five Letters a day, or unlimited. At five, when you have read
 them, the app says so and there is nothing left to scroll.
 
-Gmail with an app password. Outlook with one tap. Nothing to register.
+Gmail with an app password. Outlook with a code you enter on another device. Nothing to register.
 
 ---
 
@@ -43,7 +43,7 @@ The mail in them is invented, so nothing above is anybody's real correspondence.
 <https://gi-os.github.io/BrightMailbox/>, and scan the QR — or type it, if you prefer a
 3.9-inch keyboard to a camera.
 
-**Outlook** takes one tap, once the build has a client id. Microsoft finished retiring
+**Outlook** takes one short code, entered on another device, once the build has a client id. Microsoft finished retiring
 Basic auth for IMAP in April 2026, so it has to be OAuth — there is no app-password route
 for Outlook in any client, because app passwords are Basic auth and went with it. The
 saving grace is that Microsoft caps nothing, so one registration covers everybody. A

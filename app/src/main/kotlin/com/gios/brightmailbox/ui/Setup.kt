@@ -1,6 +1,7 @@
 package com.gios.brightmailbox.ui
 
 import android.content.Intent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,17 +13,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import com.gios.brightmailbox.auth.AuthKind
 import com.gios.brightmailbox.auth.Preset
 import com.gios.brightmailbox.auth.Servers
@@ -39,15 +48,14 @@ import com.gios.brightmailbox.ui.theme.lightClickable
  * Fresh install. One line of what the app is, two ways in, nothing else.
  *
  * The two doors are no longer the same door twice. Gmail asks for an app password and
- * never leaves the app; Outlook opens the browser for OAuth, which Microsoft requires
- * since Basic auth for IMAP finished retiring in April 2026. Neither asks the user to
+ * never leaves the app; Outlook shows a code to enter on another device, because
+ * Microsoft requires OAuth since Basic auth for IMAP finished retiring in April 2026. Neither asks the user to
  * register anything, which is the whole point of v2 — see [Service].
  */
 @Composable
 fun SetupScreen(vm: MailboxViewModel) {
     val g = LocalGrid.current
     val t = LocalType.current
-    val context = LocalContext.current
 
     /*
      * Scrollable, and no weight(1f) anywhere in it.
@@ -90,20 +98,12 @@ fun SetupScreen(vm: MailboxViewModel) {
                         when (s.authKind) {
                             AuthKind.APP_PASSWORD -> vm.go(Screen.Password(s))
                             /*
-                             * A plain ACTION_VIEW, deliberately. AppAuth cannot sign in
-                             * on this device: its BrowserSelector keeps only browsers
-                             * whose intent filter claims both CATEGORY_BROWSABLE and the
-                             * bare http scheme with no host, LightOS's browser fails that
-                             * test, and the library throws before making a request. An
-                             * implicit intent consults neither package visibility nor
-                             * "full browser"-ness.
+                             * A code entered on another device, not the browser. The
+                             * browser route depends on the redirect coming back to this
+                             * phone, and it stopped coming back (issue 3). The browser
+                             * is still offered on the code screen.
                              */
-                            AuthKind.OAUTH -> runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, vm.repo.auth.authorizationUri(s))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }.onFailure { vm.said("No browser here to sign in with.") }
+                            AuthKind.OAUTH -> vm.go(Screen.DeviceCode(s))
                         }
                     }
                     .padding(bottom = g * 1.1f),
@@ -116,7 +116,7 @@ fun SetupScreen(vm: MailboxViewModel) {
                     when {
                         !ready -> "needs a client id — tap to add one"
                         s.authKind == AuthKind.APP_PASSWORD -> "an app password, no browser"
-                        else -> "opens the browser once"
+                        else -> "a code you enter on another device"
                     },
                     t.superfine,
                     Secondary,
@@ -371,6 +371,108 @@ fun ClientIdScreen(vm: MailboxViewModel, service: Service) {
             left = "BACK" to { vm.go(Screen.Setup) },
             right = "SAVE" to { vm.setClientId(service, id.text) },
         )
+    }
+}
+
+/**
+ * Outlook sign-in: a short code, and where to type it.
+ *
+ * The code is asked for when the screen opens and the wait is cancelled when it closes,
+ * so nothing keeps polling Microsoft after the user has walked away. The QR holds only
+ * the address, never the code: the code is the part the person has to carry across.
+ *
+ * The browser is still here, one row down, for a phone whose browser does hand the
+ * sign-in back.
+ */
+@Composable
+fun DeviceCodeScreen(vm: MailboxViewModel, service: Service) {
+    val g = LocalGrid.current
+    val t = LocalType.current
+    val context = LocalContext.current
+    val grant by vm.deviceGrant.collectAsStateWithLifecycle()
+    val error by vm.deviceError.collectAsStateWithLifecycle()
+
+    DisposableEffect(service) {
+        vm.startDeviceSignIn(service)
+        onDispose { vm.cancelDeviceSignIn() }
+    }
+
+    Frame {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            TopBar(service.label.uppercase())
+            Spacer(Modifier.height(g * 1.2f))
+            val code = grant
+            when {
+                error != null -> T(error.orEmpty(), t.copy)
+                code == null -> T("Getting a code", t.copy, Secondary)
+                else -> {
+                    T("On another phone or a computer, open", t.detail, Secondary)
+                    Spacer(Modifier.height(g * 0.4f))
+                    T(code.shortUri, t.copy, maxLines = 1, softWrap = false)
+                    Spacer(Modifier.height(g * 1f))
+                    T("ENTER THIS CODE", t.detail, Secondary)
+                    Spacer(Modifier.height(g * 0.4f))
+                    T(code.userCode, t.subtitle, maxLines = 1, softWrap = false)
+                    Spacer(Modifier.height(g * 1f))
+                    QrCode(code.verificationUri, 132.dp)
+                    Spacer(Modifier.height(g * 0.5f))
+                    T("Or scan this to open the page.", t.superfine, Secondary)
+                    Spacer(Modifier.height(g * 1f))
+                    T("Waiting for you to sign in", t.detail, Secondary)
+                }
+            }
+
+            Spacer(Modifier.height(g * 1.6f))
+            Column(
+                Modifier
+                    .fillMaxWidth(0.8f)
+                    .lightClickable {
+                        // See AuthManager for why this is a plain ACTION_VIEW and not AppAuth.
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, vm.repo.auth.authorizationUri(service))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }.onFailure { vm.said("No browser here to sign in with.") }
+                    },
+            ) {
+                T("USE THE BROWSER", t.button)
+                Spacer(Modifier.height(g * 0.35f))
+                Box(Modifier.fillMaxWidth().height(2.dp).background(Content))
+                Spacer(Modifier.height(g * 0.25f))
+                T("sign in on this phone", t.superfine, Secondary)
+            }
+            Spacer(Modifier.height(g * 1.4f))
+        }
+        ActionBar(
+            left = "BACK" to { vm.go(Screen.Setup) },
+            right = if (error != null) "NEW CODE" to { vm.startDeviceSignIn(service) } else null,
+        )
+    }
+}
+
+/** A QR code, black on white whatever the theme, so another phone's camera can read it. */
+@Composable
+private fun QrCode(text: String, size: androidx.compose.ui.unit.Dp) {
+    val matrix = remember(text) {
+        runCatching {
+            QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 2))
+        }.getOrNull()
+    } ?: return
+    Canvas(Modifier.size(size).background(Color.White)) {
+        val cell = this.size.width / matrix.width
+        for (y in 0 until matrix.height) {
+            for (x in 0 until matrix.width) {
+                if (matrix.get(x, y)) {
+                    drawRect(
+                        Color.Black,
+                        topLeft = Offset(x * cell, y * cell),
+                        // A hair over one cell, so neighbors meet without a seam.
+                        size = Size(cell + 0.5f, cell + 0.5f),
+                    )
+                }
+            }
+        }
     }
 }
 

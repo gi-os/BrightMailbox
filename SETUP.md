@@ -1,6 +1,6 @@
 # Setting up mail
 
-Two accounts, two different doors. Gmail wants a code you paste. Outlook wants one tap.
+Two accounts, two different doors. Gmail wants a code you paste. Outlook wants a code you enter on another device.
 Neither asks you to register anything, and there is no server in the middle — the phone
 talks to Google and Microsoft directly.
 
@@ -71,7 +71,15 @@ without touching anything else you own.
 
 ## Outlook
 
-Tap **ADD OUTLOOK**, sign in, agree. That is the whole procedure.
+Tap **ADD OUTLOOK**. The phone shows a short code and an address. Open that address on
+another phone or a computer, enter the code, sign in and agree. The phone picks it up on
+its own within a few seconds.
+
+The code is good for about fifteen minutes. If it runs out, tap **NEW CODE**.
+
+**USE THE BROWSER**, under the code, signs in on the phone itself. It only works when the
+phone's browser hands the sign-in back to Mailbox, and on current LightOS it often does
+not: you agree, the page goes blank, and nothing happens. Use the code.
 
 Microsoft finished retiring Basic authentication for IMAP in April 2026, so a password
 would simply be refused — Outlook has to use OAuth. There is no app-password route for
@@ -135,7 +143,10 @@ exist yet. Register one once and every build afterwards has it:
 6. Add **no** certificate or secret. This is a public client: it holds no secret, it
    proves itself with PKCE, and a registration that has one configured is a different
    kind of application.
-7. Copy the **Application (client) ID** from the Overview page.
+7. Still under **Authentication**, set **Allow public client flows** to **Yes** and
+   save. Sign-in by code needs it. With it off, ADD OUTLOOK shows "Sign-in by code is not
+   turned on for this build."
+8. Copy the **Application (client) ID** from the Overview page.
 
 Nothing here costs money. An app registration is free on every tier, and users sign in
 against their **own** tenant or Microsoft account rather than yours, so no guest is

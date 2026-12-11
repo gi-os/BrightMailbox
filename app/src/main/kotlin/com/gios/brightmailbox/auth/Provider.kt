@@ -62,6 +62,8 @@ enum class Service(
     val tokenEndpoint: String? = null,
     val scopes: String? = null,
     val redirectSuffix: String? = null,
+    /** Where to ask for a sign-in code, for a service that can sign in without a browser. */
+    val deviceEndpoint: String? = null,
 ) {
     GOOGLE(
         key = "google",
@@ -111,6 +113,7 @@ enum class Service(
          * Android will not match an android:path unless a host is declared too.
          */
         redirectSuffix = "://oauth2redirect",
+        deviceEndpoint = "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode",
     ),
 
     /**

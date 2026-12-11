@@ -6,6 +6,7 @@ import android.util.Base64
 import com.gios.brightmailbox.BuildConfig
 import com.gios.brightmailbox.mail.Imap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -337,6 +338,11 @@ class AuthManager(context: Context) {
         service.scopes?.let { form.add("scope", it) }
 
         val body = runCatching { post(service, form.build()) }.getOrNull() ?: return null
+        return store(service, body)
+    }
+
+    /** Keep the tokens from a successful sign-in. Null when the response has no refresh token. */
+    private suspend fun store(service: Service, body: JSONObject): Account? {
         val refresh = body.optString("refresh_token").takeIf { it.isNotBlank() } ?: return null
         val email = emailFromIdToken(body.optString("id_token")) ?: "signed in"
         val id = service.key + ":" + email.lowercase()
@@ -354,6 +360,73 @@ class AuthManager(context: Context) {
                 .apply()
         }
         return Account(id, service, email)
+    }
+
+    /* --------------------------------------------------------------- device code */
+
+    /**
+     * Ask for a sign-in code. See [DeviceCode] for why this exists beside the browser.
+     *
+     * Fails with a sentence for the screen: no client id, no network, or a registration
+     * that refuses the request.
+     */
+    suspend fun beginDeviceCode(s: Service): Result<DeviceCode.Grant> {
+        val endpoint = s.deviceEndpoint
+            ?: return Result.failure(IOException("${s.label} can't sign in with a code."))
+        val form = FormBody.Builder()
+            .add("client_id", clientId(s))
+            .add("scope", s.scopes.orEmpty())
+            .build()
+        val body = try {
+            post(endpoint, form)
+        } catch (e: TokenError) {
+            return Result.failure(IOException(DeviceCode.refused(e.error)))
+        } catch (e: IOException) {
+            return Result.failure(IOException("Could not reach Microsoft."))
+        }
+        val grant = DeviceCode.grant(
+            body.optString("device_code"),
+            body.optString("user_code"),
+            body.optString("verification_uri"),
+            body.optInt("expires_in", 0),
+            body.optInt("interval", 5),
+        ) ?: return Result.failure(IOException("Could not get a code."))
+        return Result.success(grant)
+    }
+
+    /**
+     * Wait for the user to enter the code, then store the account.
+     *
+     * Cancellable: leaving the screen cancels the coroutine and the polling stops with it.
+     * A dropped connection is not a failure — the code is still good, so keep asking
+     * until it runs out.
+     */
+    suspend fun finishDeviceCode(s: Service, grant: DeviceCode.Grant): Result<Account> {
+        var interval = grant.interval
+        var elapsed = 0
+        while (true) {
+            delay(interval * 1000L)
+            elapsed += interval
+            val form = FormBody.Builder()
+                .add("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+                .add("client_id", clientId(s))
+                .add("device_code", grant.deviceCode)
+                .build()
+            val error = try {
+                val body = post(s, form)
+                val account = store(s, body)
+                    ?: return Result.failure(IOException("Sign-in didn't complete."))
+                return Result.success(account)
+            } catch (e: TokenError) {
+                e.error.ifBlank { "failed" }
+            } catch (e: IOException) {
+                ""
+            }
+            when (val step = DeviceCode.next(error, interval, elapsed, grant.expiresIn)) {
+                is DeviceCode.Step.Wait -> interval = step.seconds
+                is DeviceCode.Step.Stop -> return Result.failure(IOException(step.why))
+            }
+        }
     }
 
     /**
@@ -443,8 +516,10 @@ class AuthManager(context: Context) {
 
     private class TokenError(val error: String, message: String) : IOException(message)
 
-    private suspend fun post(s: Service, form: FormBody): JSONObject = withContext(Dispatchers.IO) {
-        val endpoint = s.tokenEndpoint ?: throw IOException("${s.key} does not use OAuth")
+    private suspend fun post(s: Service, form: FormBody): JSONObject =
+        post(s.tokenEndpoint ?: throw IOException("${s.key} does not use OAuth"), form)
+
+    private suspend fun post(endpoint: String, form: FormBody): JSONObject = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(endpoint).post(form).build()
         http.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()

@@ -46,6 +46,7 @@ import com.gios.brightmailbox.ui.MenuScreen
 import com.gios.brightmailbox.ui.SearchScreen
 import com.gios.brightmailbox.ui.SentScreen
 import com.gios.brightmailbox.ui.ClientIdScreen
+import com.gios.brightmailbox.ui.DeviceCodeScreen
 import com.gios.brightmailbox.ui.FirstSyncScreen
 import com.gios.brightmailbox.ui.HomeScreen
 import com.gios.brightmailbox.ui.LocalAccountWords
@@ -249,6 +250,7 @@ class MainActivity : ComponentActivity() {
                         Screen.Rules -> "Rules"
                         is Screen.AccountScreen -> "Account"
                         is Screen.ClientId -> "ClientId"
+                        is Screen.DeviceCode -> "DeviceCode"
                     }
                 }
 
@@ -364,6 +366,7 @@ class MainActivity : ComponentActivity() {
                     is Screen.Write -> WriteScreen(vm, s.replyTo, s.draftId, s.mode, s.from)
                     is Screen.AccountScreen -> AccountDetailScreen(vm, s.id)
                     is Screen.ClientId -> ClientIdScreen(vm, s.service)
+                    is Screen.DeviceCode -> DeviceCodeScreen(vm, s.service)
                     is Screen.Read -> {
                         val msg = message(s.key)
                         if (msg == null) HomeScreen(vm) else ReaderScreen(vm, msg)

@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -377,8 +377,8 @@ fun ClientIdScreen(vm: MailboxViewModel, service: Service) {
 /**
  * Outlook sign-in: a short code, and where to type it.
  *
- * The code is asked for when the screen opens and the wait is cancelled when it closes,
- * so nothing keeps polling Microsoft after the user has walked away. The QR holds only
+ * The code is asked for when the screen opens and the wait is cancelled when the app goes
+ * to another screen, so nothing keeps polling Microsoft after the user has walked away. The QR holds only
  * the address, never the code: the code is the part the person has to carry across.
  *
  * The browser is still here, one row down, for a phone whose browser does hand the
@@ -392,10 +392,9 @@ fun DeviceCodeScreen(vm: MailboxViewModel, service: Service) {
     val grant by vm.deviceGrant.collectAsStateWithLifecycle()
     val error by vm.deviceError.collectAsStateWithLifecycle()
 
-    DisposableEffect(service) {
-        vm.startDeviceSignIn(service)
-        onDispose { vm.cancelDeviceSignIn() }
-    }
+    // Started here, stopped by the view model when the app goes to another screen. Not
+    // stopped on dispose: a rotation disposes this too, and must not throw the code away.
+    LaunchedEffect(service) { vm.startDeviceSignIn(service) }
 
     Frame {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -446,7 +445,7 @@ fun DeviceCodeScreen(vm: MailboxViewModel, service: Service) {
         }
         ActionBar(
             left = "BACK" to { vm.go(Screen.Setup) },
-            right = if (error != null) "NEW CODE" to { vm.startDeviceSignIn(service) } else null,
+            right = if (error != null) "NEW CODE" to { vm.startDeviceSignIn(service, fresh = true) } else null,
         )
     }
 }

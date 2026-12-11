@@ -489,6 +489,9 @@ class MailboxViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun go(s: Screen) {
+        // Leaving the code screen is what stops the wait on a sign-in code, not the
+        // screen being redrawn: a rotation or a rebuilt activity must keep the same code.
+        if (_screen.value is Screen.DeviceCode && s !is Screen.DeviceCode) cancelDeviceSignIn()
         _screen.value = s
         if (s is Screen.Home) refreshRation()
     }
@@ -1277,8 +1280,8 @@ class MailboxViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Sign in with a code entered on another device.
      *
-     * One job at a time: asking for a new code, or leaving the screen, cancels the wait
-     * on the old one. The screen reads [deviceGrant] and [deviceError]; both null means
+     * One job at a time: asking for a new code, or going to another screen, cancels the
+     * wait on the old one. Redrawing the same screen does not. The screen reads [deviceGrant] and [deviceError]; both null means
      * the code has been asked for and not answered yet.
      */
     private val _deviceGrant = MutableStateFlow<com.gios.brightmailbox.auth.DeviceCode.Grant?>(null)
@@ -1287,7 +1290,10 @@ class MailboxViewModel(app: Application) : AndroidViewModel(app) {
     val deviceError: StateFlow<String?> = _deviceError.asStateFlow()
     private var deviceJob: kotlinx.coroutines.Job? = null
 
-    fun startDeviceSignIn(service: com.gios.brightmailbox.auth.Service) {
+    fun startDeviceSignIn(service: com.gios.brightmailbox.auth.Service, fresh: Boolean = false) {
+        // The screen asks every time it is drawn. A code already being waited on stays:
+        // the user may have typed it on the other device a second ago.
+        if (!fresh && deviceJob?.isActive == true) return
         deviceJob?.cancel()
         _deviceGrant.value = null
         _deviceError.value = null
